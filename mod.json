@@ -1,0 +1,16 @@
+{
+  "id": "remote-screen",
+  "game_id": "emerald-expansion",
+  "display_name": "Remote Screen",
+  "version": "1.0.8",
+  "authors": [
+    "WeAreAllYokoi"
+  ],
+  "minimum_recomp_version": "0.1.0",
+  "short_description": "Lets a server's game be shown on a player's PC.",
+  "description": "A server tells a player's PC how to draw its game from the player's own ROM. This mod says how Emerald Expansion draws its text, windows and sprites.",
+  "dependencies": [
+    "emerald-expansion-sdk:^0.2.30"
+  ],
+  "enabled_by_default": true
+}

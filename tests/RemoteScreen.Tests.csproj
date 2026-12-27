@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="ADMG101.ModApi" Version="0.1.38" />
+    <PackageReference Include="EmeraldExpansion.Sdk" Version="0.2.30" />
+    <ProjectReference Include="../remote-screen.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- PackageTests opens the package the mod's build made, which isn't there yet when this project is read -->
+  <Target Name="CopyModPackage" AfterTargets="CopyFilesToOutputDirectory">
+    <ItemGroup>
+      <ModPackage Include="../bin/$(Configuration)/net10.0/package/remote-screen-*.zip" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ModPackage)" DestinationFolder="$(OutDir)package" />
+  </Target>
+
+</Project>

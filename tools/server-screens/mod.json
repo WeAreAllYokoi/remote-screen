@@ -1,0 +1,16 @@
+{
+  "id": "server-screens-check",
+  "game_id": "emerald-expansion",
+  "display_name": "Server Screens Check",
+  "version": "1.0.0",
+  "authors": [
+    "WeAreAllYokoi"
+  ],
+  "minimum_recomp_version": "0.1.0",
+  "short_description": "Opens the screens that show the player's character, for a test.",
+  "description": "server_screens.py uses it to check that a server's player sees what the server's game draws.",
+  "dependencies": [
+    "emerald-expansion-sdk:^0.2.30"
+  ],
+  "enabled_by_default": true
+}

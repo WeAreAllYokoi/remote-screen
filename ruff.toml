@@ -1,0 +1,2 @@
+# 120 columns rather than the default 88, as in ADMG-101, where this script comes from.
+line-length = 120
