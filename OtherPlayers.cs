@@ -14,8 +14,10 @@ namespace EmeraldExpansion.Mods.RemoteScreen;
 /// </summary>
 internal sealed partial class OtherPlayers
 {
-    /// <summary>The time of day's tint the server's game had for the picture: its <c>gTimeBlend</c>.</summary>
-    public readonly record struct TimeTint(uint Blend0, uint Blend1, int Weight);
+    /// <summary>
+    /// The tint the server's game had for the picture: its <c>gTimeBlend</c>, and the colours of its weather, <c>gWeatherPtr-&gt;colorMapIndex</c>.
+    /// </summary>
+    public readonly record struct TimeTint(uint Blend0, uint Blend1, int Weight, sbyte WeatherColors = 0, ushort Daylight = 0);
 
     /// <summary>
     /// A sprite to add to the picture: where, how big, its OAM priority, mirrored or not, the row it stands on, 4bpp tiles, 16
@@ -45,6 +47,10 @@ internal sealed partial class OtherPlayers
     // SHADOW_SIZE_* (constants/event_objects.h): the graphics info's 2-bit shadow size, where the fourth value means no shadow
     private const int ShadowNone = 3;
 
+    // A sprite palette tag no graphic of the game's has. It's below 0x8000 because the time of day and the weather skip tags from there up
+    private const uint WeatherTag = 0x7F50;
+    private static readonly string[] WeatherFunctions = ["ApplyWeatherColorMapToPals", "AllocSpritePalette", "FreeSpritePaletteByTag", "ResetPreservedPalettesInWeather"];
+
     private const int Surfing = 4;
     private const int Diving = 5;
     private const int LeftForFrames = 2;
@@ -62,6 +68,8 @@ internal sealed partial class OtherPlayers
     private readonly int _tallGrass, _longGrass, _dynamicPalette, _characterSurfPalette;
     private readonly uint _graphicsPointers, _speciesInfo, _palettesUnfaded, _surfBlob, _characterSurfBlob, _tallGrassTemplate, _longGrassTemplate;
     private readonly uint _fieldEffectPalette1;
+    private readonly bool _hasWeather;
+    private readonly uint _palettesFaded, _timeBlend, _weatherColors, _currentMapType;
     private readonly uint[] _shadowTemplates;
     private readonly uint _shadowOffsets, _fogPalette, _underground;
     private readonly uint? _vanillaShadowsTag;
@@ -96,6 +104,19 @@ internal sealed partial class OtherPlayers
         ];
         _shadowOffsets = Symbol(symbols, "gShadowVerticalOffsets");
         _fogPalette = Symbol(symbols, "gFogPalette");
+
+        // The same for the weather's colours: without one of these, other players keep the time of day's
+        _palettesFaded = Symbol(symbols, "gPlttBufferFaded");
+        _timeBlend = Symbol(symbols, "gTimeBlend");
+        uint weather = Symbol(symbols, "gWeather"), mapHeader = Symbol(symbols, "gMapHeader");
+        _hasWeather = _palettesFaded != 0 && _timeBlend != 0 && weather != 0 && mapHeader != 0
+            && game.Layout.Structs.ContainsKey("Weather") && game.Layout.Structs.ContainsKey("MapHeader")
+            && WeatherFunctions.All(functions.Exists);
+        if (_hasWeather)
+        {
+            _weatherColors = weather + (uint)game.Layout.Struct("Weather")["colorMapIndex"].Offset;
+            _currentMapType = mapHeader + (uint)game.Layout.Struct("MapHeader")["mapType"].Offset;
+        }
 
         var tables = game.Ids.Tables;
         var graphics = tables["objectEventGraphics"];
@@ -177,7 +198,9 @@ internal sealed partial class OtherPlayers
     public List<Shown> Draw(uint map, int cameraX, int cameraY, TimeTint tint, bool noShadows, bool followers)
     {
         _frame++;
-        _tint = NaturalLight(map) ? tint : null;
+        bool natural = NaturalLight(map);
+        _tint = natural || (_hasWeather && tint.WeatherColors != 0) ? tint : null;
+        _mapType = natural ? _mapTypes[map] : (byte)0;
         // The server's weather, which this PC's game doesn't run: its no-shadow bit leaves the shadows out
         _noShadows = noShadows;
         // As the game reads it: ADMG_CONFIG_EXTRA is ADMG_GetConfig
@@ -270,8 +293,12 @@ internal sealed partial class OtherPlayers
 
     private TimeTint? _tint;
     private uint _tintScratch;
-    private readonly Dictionary<(ushort[] Palette, TimeTint Tint), ushort[]> _tinted = new(new TintComparer());
+    private readonly Dictionary<(ushort[] Palette, TimeTint Tint, byte MapType), ushort[]> _tinted = new(new TintComparer());
     private readonly Dictionary<uint, bool> _naturalLight = [];
+    private readonly Dictionary<uint, byte> _mapTypes = [];
+
+    // The type of the picture's map, or MAP_TYPE_NONE when it has no natural light
+    private byte _mapType;
 
     // UpdatePalettesWithTime only tints on maps with natural light, by the game's own rule
     private bool NaturalLight(uint map)
@@ -281,12 +308,13 @@ internal sealed partial class OtherPlayers
             natural = _game.Maps.TryGet(new MapId(map), out var info)
                 && _functions.Call(_context, "MapHasNaturalLight", (uint)info.MapType).Value != 0;
             _naturalLight[map] = natural;
+            _mapTypes[map] = natural && info is not null ? (byte)info.MapType : (byte)0;
         }
 
         return natural;
     }
 
-    // A palette as the game's TimeMixPalettes tints it for the picture's time of day, worked out once for each tint
+    // A palette in the picture's weather, or as the game's TimeMixPalettes tints it for the time of day, worked out once for each tint
     private ushort[] Tinted(ushort[] palette)
     {
         if (_tint is not { } tint)
@@ -294,9 +322,20 @@ internal sealed partial class OtherPlayers
             return palette;
         }
 
-        if (_tinted.TryGetValue((palette, tint), out var tinted))
+        if (_tinted.TryGetValue((palette, tint, _mapType), out var tinted))
         {
             return tinted;
+        }
+
+        if (_hasWeather && tint.WeatherColors != 0 && InWeather(palette, tint) is { } inWeather)
+        {
+            return Remember(palette, tint, inWeather);
+        }
+
+        // The time of day changes nothing on a map without natural light
+        if (_mapType == 0)
+        {
+            return palette;
         }
 
         if (_tintScratch == 0 && (_tintScratch = _functions.Call(_context, "Alloc_", 72u, 0u).Value) == 0)
@@ -318,20 +357,79 @@ internal sealed partial class OtherPlayers
             tinted[i] &= 0x7FFF;
         }
 
+        return Remember(palette, tint, tinted);
+    }
+
+    private ushort[] Remember(ushort[] palette, TimeTint tint, ushort[] tinted)
+    {
         if (_tinted.Count > 4096)
         {
             _tinted.Clear();
         }
 
-        _tinted[(palette, tint)] = tinted;
+        _tinted[(palette, tint, _mapType)] = tinted;
         return tinted;
     }
 
-    private sealed class TintComparer : IEqualityComparer<(ushort[] Palette, TimeTint Tint)>
+    // Rain, lightning and drought, by the game's own ApplyWeatherColorMapToPals, which puts the time of day in where the game does.
+    // This PC's game has no weather of its own, so the server's is written where the game reads it. Null when no sprite palette is free
+    private ushort[]? InWeather(ushort[] palette, TimeTint tint)
     {
-        public bool Equals((ushort[] Palette, TimeTint Tint) x, (ushort[] Palette, TimeTint Tint) y) => ReferenceEquals(x.Palette, y.Palette) && x.Tint == y.Tint;
+        if ((_weatherSlot ??= WeatherSlot()) is not { } slot)
+        {
+            return null;
+        }
 
-        public int GetHashCode((ushort[] Palette, TimeTint Tint) obj) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Palette), obj.Tint);
+        uint offset = (256 + (slot * 16)) * 2;
+        byte[] colours = new byte[32];
+        Buffer.BlockCopy(palette, 0, colours, 0, 32);
+        _context.WriteBytes(_palettesUnfaded + offset, colours);
+        _context.WriteBytes(_timeBlend, [.. BitConverter.GetBytes(tint.Blend0), .. BitConverter.GetBytes(tint.Blend1),
+            .. BitConverter.GetBytes((ushort)tint.Weight), .. BitConverter.GetBytes(tint.Daylight)]);
+        _context.WriteBytes(_weatherColors, [(byte)tint.WeatherColors]);
+        _context.WriteBytes(_currentMapType, [_mapType]);
+        _functions.Call(_context, "ApplyWeatherColorMapToPals", 16 + slot, 1u);
+        _context.ReadBytes(_palettesFaded + offset, colours);
+        ushort[] shown = new ushort[16];
+        Buffer.BlockCopy(colours, 0, shown, 0, 32);
+        for (int i = 0; i < 16; i++)
+        {
+            shown[i] &= 0x7FFF;
+        }
+
+        return shown;
+    }
+
+    private uint? _weatherSlot;
+
+    // A sprite palette kept for this. The game gives the first one other colours in the weather than the rest, so it takes the second
+    private uint? WeatherSlot()
+    {
+        ResetPalettes();
+        uint first = _functions.Call(_context, "AllocSpritePalette", WeatherTag).Value & 0xFF;
+        uint slot = first == 0 ? _functions.Call(_context, "AllocSpritePalette", WeatherTag + 1).Value & 0xFF : first;
+        if (first == 0)
+        {
+            _functions.Call(_context, "FreeSpritePaletteByTag", WeatherTag);
+        }
+
+        if (slot >= 16)
+        {
+            return null;
+        }
+
+        // Which palettes the weather changes, as the game sets it when a field starts
+        _functions.Call(_context, "ResetPreservedPalettesInWeather");
+        return slot;
+    }
+
+    private sealed class TintComparer : IEqualityComparer<(ushort[] Palette, TimeTint Tint, byte MapType)>
+    {
+        public bool Equals((ushort[] Palette, TimeTint Tint, byte MapType) x, (ushort[] Palette, TimeTint Tint, byte MapType) y) =>
+            ReferenceEquals(x.Palette, y.Palette) && x.Tint == y.Tint && x.MapType == y.MapType;
+
+        public int GetHashCode((ushort[] Palette, TimeTint Tint, byte MapType) obj) =>
+            HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Palette), obj.Tint, obj.MapType);
     }
 
     // The surf Pokémon and its rider rise and fall by a pixel every 4 frames, turning every 16 (UpdateBobbingEffect)

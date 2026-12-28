@@ -16,7 +16,7 @@
     <PackageReference Include="xunit.v3" Version="3.2.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
-    <PackageReference Include="ADMG101.ModApi" Version="0.1.38" />
+    <PackageReference Include="ADMG101.ModApi" Version="0.1.48" />
     <PackageReference Include="EmeraldExpansion.Sdk" Version="0.2.30" />
     <ProjectReference Include="../remote-screen.csproj" />
     <Using Include="Xunit" />

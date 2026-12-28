@@ -289,12 +289,7 @@ internal sealed partial class OtherPlayers
             return palette;
         }
 
-        if (!_palettesReset)
-        {
-            _palettesReset = true;
-            _functions.Call(_context, "FreeAllSpritePalettes");
-        }
-
+        ResetPalettes();
         uint slot = _functions.Call(_context, "LoadObjectEventPalette", (uint)tag).Value & 0xFF;
         palette = null;
         if (slot < 16)
@@ -311,6 +306,15 @@ internal sealed partial class OtherPlayers
 
         _palettes[((uint)tag, 0)] = palette;
         return palette;
+    }
+
+    private void ResetPalettes()
+    {
+        if (!_palettesReset)
+        {
+            _palettesReset = true;
+            _functions.Call(_context, "FreeAllSpritePalettes");
+        }
     }
 
     private ushort[] PaletteData(uint address)

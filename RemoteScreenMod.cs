@@ -117,7 +117,7 @@ public sealed partial class RemoteScreenMod : IMod, IGameTiles
         }
 
         public IReadOnlyList<PersonSprite> Draw(in PlayerCamera camera, bool withFollowers) => s_others is not { } others ? []
-            : [.. others.Draw(camera.Map, camera.X, camera.Y, new OtherPlayers.TimeTint(camera.Blend0, camera.Blend1, camera.Weight), camera.HasNoShadows, withFollowers)
+            : [.. others.Draw(camera.Map, camera.X, camera.Y, new OtherPlayers.TimeTint(camera.Blend0, camera.Blend1, camera.Weight, camera.WeatherColors, camera.Daylight), camera.HasNoShadows, withFollowers)
                 .Select(s => new PersonSprite(s.X, s.Y, s.Width, s.Height, s.Priority, s.FlipX, s.Bottom, s.Tiles, s.Palette, s.SemiTransparent))];
     }
 
